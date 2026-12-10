@@ -92,6 +92,28 @@
     {
       "parameters": {
         "method": "POST",
+        "url": "={{ 'https://api.telegram.org/bot' + $env.TELEGRAM_BOT_TOKEN + '/sendMessage' }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ chat_id: $env.TELEGRAM_CHAT_ID, text: '⏰ LendLoop Overdue Reminder\\nRequest: ' + $json.requestId + '\\nDue Date: ' + $json.endDate, parse_mode: 'HTML' }) }}",
+        "options": {}
+      },
+      "id": "send-telegram-reminder",
+      "name": "Send Telegram Reminder",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1320,
+        300
+      ],
+      "onError": "continueRegularOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000
+    },
+    {
+      "parameters": {
+        "method": "POST",
         "url": "={{ $env.CONVEX_SITE_URL + '/api/loans/reminder-ack' }}",
         "sendHeaders": true,
         "headerParameters": {
@@ -167,6 +189,17 @@
       ]
     },
     "Send & Log Reminder": {
+      "main": [
+        [
+          {
+            "node": "Send Telegram Reminder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Telegram Reminder": {
       "main": [
         [
           {

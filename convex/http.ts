@@ -98,4 +98,47 @@ http.route({
   }),
 });
 
+http.route({
+  path: "/api/test/e2e-loan",
+  method: "POST",
+  handler: httpAction(async (ctx, request) => {
+    const authError = authorizeBearerRequest(request);
+    if (authError) return authError;
+
+    let body: {
+      action?: string;
+      requestId?: string;
+      toolId?: string;
+      createdTestTool?: boolean;
+    };
+    try {
+      body = (await request.json()) as typeof body;
+    } catch {
+      return jsonResponse({ error: "Invalid JSON body." }, 400);
+    }
+
+    if (body.action === "start") {
+      const result = await ctx.runMutation(internal.requests.runE2eTestStart, {});
+      return jsonResponse({ ok: true, ...result });
+    }
+
+    if (body.action === "cleanup" && typeof body.requestId === "string") {
+      const result = await ctx.runMutation(
+        internal.requests.runE2eTestCleanup,
+        {
+          requestId: body.requestId as Id<"borrowRequests">,
+          toolId: body.toolId ? (body.toolId as Id<"tools">) : undefined,
+          createdTestTool: Boolean(body.createdTestTool),
+        },
+      );
+      return jsonResponse({ ok: true, ...result });
+    }
+
+    return jsonResponse(
+      { error: "Invalid action. Use 'start' or 'cleanup'." },
+      400,
+    );
+  }),
+});
+
 export default http;

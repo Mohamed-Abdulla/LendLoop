@@ -61,6 +61,12 @@ npm install
    - `CONVEX_HTTP_API_KEY`
    - `N8N_WEBHOOK_URL`
 
+   Example:
+
+   ```bash
+   npx convex env set ADMIN_EMAILS "admin@example.com"
+   ```
+
 ---
 
 ## 2. Run Guide
@@ -146,3 +152,20 @@ Because Convex runs in the cloud, it cannot reach `http://localhost:5678` or int
    ```
 3. **Run n8n:**
    Deploy n8n behind HTTPS using `docker-compose.yml` with a reverse proxy, and configure `N8N_WEBHOOK_URL` to point to the public HTTPS webhook endpoint.
+
+## 7. API & Notification Testing
+
+Run the integration test script to verify Convex HTTP endpoints (`/api/overdue-loans`), HMAC-signed n8n webhooks, and Telegram Bot delivery:
+
+```bash
+./scripts/test-notifications.sh
+```
+
+### Telegram Environment Variables
+- `TELEGRAM_BOT_TOKEN`: Telegram Bot API token for workflow & overdue reminder alerts.
+- `TELEGRAM_CHAT_ID`: Target Telegram chat or channel ID.
+
+Exported n8n workflows are located in `n8n/workflows/`:
+- `request-notification.json` — verifies HMAC-SHA256 signatures and sends Telegram notifications for borrow request lifecycle events.
+- `overdue-reminders.json` — scheduled daily check that fetches overdue loans, sends Telegram reminders, and calls `/api/loans/reminder-ack` idempotently.
+- `error-handler.json` — catches and logs failed workflow executions.

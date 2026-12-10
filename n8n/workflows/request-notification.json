@@ -130,14 +130,14 @@
     {
       "parameters": {
         "method": "POST",
-        "url": "={{ $env.NOTIFICATION_WEBHOOK_URL }}",
+        "url": "={{ 'https://api.telegram.org/bot' + $env.TELEGRAM_BOT_TOKEN + '/sendMessage' }}",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify($json.notification) }}",
+        "jsonBody": "={{ JSON.stringify({ chat_id: $env.TELEGRAM_CHAT_ID, text: '🔔 LendLoop: ' + ($json.notification?.text || $json.eventType || 'Workflow event'), parse_mode: 'HTML' }) }}",
         "options": {}
       },
       "id": "send-notification-http",
-      "name": "Send Notification Webhook",
+      "name": "Send Telegram Notification",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
@@ -222,7 +222,7 @@
       "main": [
         [
           {
-            "node": "Send Notification Webhook",
+            "node": "Send Telegram Notification",
             "type": "main",
             "index": 0
           }
@@ -236,7 +236,7 @@
         ]
       ]
     },
-    "Send Notification Webhook": {
+    "Send Telegram Notification": {
       "main": [
         [
           {

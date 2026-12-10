@@ -663,3 +663,109 @@ export const getRecentAutomationForRequests = query({
     return result;
   },
 });
+
+/**
+ * Internal mutation for E2E API testing:
+ * Picks 2 users, ensures a test tool exists for user 1, creates an overdue
+ * approved borrowRequest for user 2, and schedules the n8n webhook.
+ */
+export const runE2eTestStart = internalMutation({
+  args: {},
+  handler: async (ctx) => {
+    const users = await ctx.db.query("users").take(2);
+    if (users.length < 2) {
+      throw new Error(
+        "E2E test requires at least 2 users in the users table.",
+      );
+    }
+
+    const [lender, borrower] = users;
+    const now = Date.now();
+    const yesterday = now - 24 * 60 * 60 * 1000;
+    const twoDaysAgo = now - 2 * 24 * 60 * 60 * 1000;
+
+    let tool = await ctx.db
+      .query("tools")
+      .withIndex("by_ownerId", (q) => q.eq("ownerId", lender._id))
+      .first();
+
+    let createdTestTool = false;
+    let toolId = tool?._id;
+    if (!toolId) {
+      toolId = await ctx.db.insert("tools", {
+        ownerId: lender._id,
+        name: "E2E Test Cordless Drill",
+        category: "Power Tools",
+        description: "Temporary tool created by E2E notification test.",
+        condition: "good",
+        isAvailable: false,
+        createdAt: now,
+        updatedAt: now,
+      });
+      createdTestTool = true;
+    }
+
+    const requestId = await ctx.db.insert("borrowRequests", {
+      toolId,
+      requesterId: borrower._id,
+      ownerId: lender._id,
+      startDate: twoDaysAgo,
+      endDate: yesterday,
+      status: "approved",
+      notes: "E2E automated notification test",
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    const idempotencyKey = `e2e:${requestId}:request.approved:${now}`;
+    const payload = JSON.stringify({
+      eventType: "request.approved",
+      requestId,
+      toolId,
+      status: "approved",
+      timestamp: now,
+      idempotencyKey,
+    });
+
+    await ctx.scheduler.runAfter(0, internal.requests.sendWebhookWithRetry, {
+      requestId,
+      idempotencyKey,
+      eventType: "request.approved",
+      attempt: 1,
+      payload,
+    });
+
+    return {
+      requestId,
+      toolId,
+      createdTestTool,
+      lenderId: lender._id,
+      borrowerId: borrower._id,
+    };
+  },
+});
+
+/**
+ * Internal mutation for E2E API testing:
+ * Marks the test borrowRequest as returned and removes any temporary test tool.
+ */
+export const runE2eTestCleanup = internalMutation({
+  args: {
+    requestId: v.id("borrowRequests"),
+    toolId: v.optional(v.id("tools")),
+    createdTestTool: v.optional(v.boolean()),
+  },
+  handler: async (ctx, args) => {
+    const req = await ctx.db.get(args.requestId);
+    if (req) {
+      await ctx.db.patch(args.requestId, {
+        status: "returned",
+        updatedAt: Date.now(),
+      });
+    }
+    if (args.createdTestTool && args.toolId) {
+      await ctx.db.delete(args.toolId);
+    }
+    return { cleanedUp: true };
+  },
+});
