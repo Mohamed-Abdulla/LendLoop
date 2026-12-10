@@ -1,12 +1,14 @@
 import { paginationOptsValidator } from "convex/server";
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
+import type { Id } from "./_generated/dataModel";
 import {
   internalAction,
   internalMutation,
   internalQuery,
   mutation,
   query,
+  type QueryCtx,
 } from "./_generated/server";
 import { getN8nWebhookSecret, getN8nWebhookUrl } from "./lib/env";
 import { signWebhookPayload } from "./lib/hmac";
@@ -34,6 +36,20 @@ function rangesOverlap(
 /**
  * List borrow requests created by the current user.
  */
+async function enrichRequestsWithToolName<
+  T extends { toolId: Id<"tools"> },
+>(ctx: QueryCtx, requests: T[]) {
+  const toolIds = [...new Set(requests.map((r) => r.toolId))];
+  const tools = await Promise.all(toolIds.map((id) => ctx.db.get(id)));
+  const toolNameById = new Map(
+    toolIds.map((id, idx) => [id, tools[idx]?.name ?? "Unknown Tool"] as const),
+  );
+  return requests.map((req) => ({
+    ...req,
+    toolName: toolNameById.get(req.toolId) ?? "Unknown Tool",
+  }));
+}
+
 export const listMyRequests = query({
   args: {
     paginationOpts: paginationOptsValidator,
@@ -54,7 +70,11 @@ export const listMyRequests = query({
             idx.eq("requesterId", user._id),
           );
 
-    return await q.order("desc").paginate(args.paginationOpts);
+    const result = await q.order("desc").paginate(args.paginationOpts);
+    return {
+      ...result,
+      page: await enrichRequestsWithToolName(ctx, result.page),
+    };
   },
 });
 
@@ -81,7 +101,11 @@ export const listIncomingRequests = query({
             idx.eq("ownerId", user._id),
           );
 
-    return await q.order("desc").paginate(args.paginationOpts);
+    const result = await q.order("desc").paginate(args.paginationOpts);
+    return {
+      ...result,
+      page: await enrichRequestsWithToolName(ctx, result.page),
+    };
   },
 });
 
@@ -104,7 +128,11 @@ export const listAllRequests = query({
           )
       : ctx.db.query("borrowRequests");
 
-    return await q.order("desc").paginate(args.paginationOpts);
+    const result = await q.order("desc").paginate(args.paginationOpts);
+    return {
+      ...result,
+      page: await enrichRequestsWithToolName(ctx, result.page),
+    };
   },
 });
 
@@ -138,32 +166,12 @@ export const createRequest = mutation({
       throw new Error("Forbidden: you cannot borrow your own tool.");
     }
 
-    const owner = await ctx.db.get(tool.ownerId);
-    let initialStatus: "pending" | "approved" = "pending";
-
-    if (owner?.isTrustedLender) {
-      const existingApproved = await ctx.db
-        .query("borrowRequests")
-        .withIndex("by_toolId_status", (q) =>
-          q.eq("toolId", args.toolId).eq("status", "approved"),
-        )
-        .collect();
-
-      const hasOverlap = existingApproved.some((req) =>
-        rangesOverlap(args.startDate, args.endDate, req.startDate, req.endDate),
-      );
-
-      if (!hasOverlap) {
-        initialStatus = "approved";
-      }
-    }
-
     const now = Date.now();
     const requestId = await ctx.db.insert("borrowRequests", {
       toolId: args.toolId,
       requesterId: user._id,
       ownerId: tool.ownerId,
-      status: initialStatus,
+      status: "pending",
       startDate: args.startDate,
       endDate: args.endDate,
       notes: args.notes?.trim() || undefined,
@@ -171,15 +179,14 @@ export const createRequest = mutation({
       updatedAt: now,
     });
 
-    const eventType =
-      initialStatus === "approved" ? "request.approved" : "request.created";
+    const eventType = "request.created";
     const payload = JSON.stringify({
       eventType,
       requestId,
       toolId: args.toolId,
       requesterId: user._id,
       ownerId: tool.ownerId,
-      status: initialStatus,
+      status: "pending",
       startDate: args.startDate,
       endDate: args.endDate,
       timestamp: now,
@@ -191,6 +198,15 @@ export const createRequest = mutation({
       payload,
       attempt: 1,
       idempotencyKey: `${eventType}:${requestId}:${now}`,
+    });
+
+    await ctx.db.insert("notifications", {
+      userId: tool.ownerId,
+      title: "New borrow request",
+      message: `${user.name} requested to borrow "${tool.name}".`,
+      requestId,
+      isRead: false,
+      createdAt: now,
     });
 
     return requestId;
@@ -244,6 +260,10 @@ export const approveRequest = mutation({
       status: "approved",
       updatedAt: now,
     });
+    await ctx.db.patch(request.toolId, {
+      isAvailable: false,
+      updatedAt: now,
+    });
 
     const payload = JSON.stringify({
       eventType: "request.approved",
@@ -263,6 +283,16 @@ export const approveRequest = mutation({
       payload,
       attempt: 1,
       idempotencyKey: `request.approved:${args.requestId}:${now}`,
+    });
+
+    const tool = await ctx.db.get(request.toolId);
+    await ctx.db.insert("notifications", {
+      userId: request.requesterId,
+      title: "Borrow request approved",
+      message: `Your request for "${tool?.name ?? "a tool"}" was approved.`,
+      requestId: args.requestId,
+      isRead: false,
+      createdAt: now,
     });
 
     return args.requestId;
@@ -310,6 +340,16 @@ export const declineRequest = mutation({
       payload,
       attempt: 1,
       idempotencyKey: `request.declined:${args.requestId}:${now}`,
+    });
+
+    const tool = await ctx.db.get(request.toolId);
+    await ctx.db.insert("notifications", {
+      userId: request.requesterId,
+      title: "Borrow request declined",
+      message: `Your request for "${tool?.name ?? "a tool"}" was declined.`,
+      requestId: args.requestId,
+      isRead: false,
+      createdAt: now,
     });
 
     return args.requestId;
@@ -369,6 +409,10 @@ export const markReturned = mutation({
       status: "returned",
       updatedAt: now,
     });
+    await ctx.db.patch(request.toolId, {
+      isAvailable: true,
+      updatedAt: now,
+    });
 
     const payload = JSON.stringify({
       eventType: "request.returned",
@@ -386,6 +430,16 @@ export const markReturned = mutation({
       payload,
       attempt: 1,
       idempotencyKey: `request.returned:${args.requestId}:${now}`,
+    });
+
+    const tool = await ctx.db.get(request.toolId);
+    await ctx.db.insert("notifications", {
+      userId: request.requesterId,
+      title: "Tool marked returned",
+      message: `"${tool?.name ?? "Your borrowed tool"}" has been marked as returned.`,
+      requestId: args.requestId,
+      isRead: false,
+      createdAt: now,
     });
 
     return args.requestId;
@@ -556,6 +610,56 @@ export const acknowledgeReminder = internalMutation({
       updatedAt: now,
     });
 
+    if (args.requestId) {
+      const request = await ctx.db.get(args.requestId);
+      if (request) {
+        const tool = await ctx.db.get(request.toolId);
+        await ctx.db.insert("notifications", {
+          userId: request.requesterId,
+          title: "Loan reminder",
+          message: `Reminder: "${tool?.name ?? "your borrowed tool"}" is due back soon.`,
+          requestId: args.requestId,
+          isRead: false,
+          createdAt: now,
+        });
+      }
+    }
+
     return { deduplicated: false, logId };
+  },
+});
+
+/**
+ * Return the most recent automationLog entry for each given requestId
+ * so the UI can display recent automation activity (e.g. "Reminder sent 2h ago").
+ */
+export const getRecentAutomationForRequests = query({
+  args: { requestIds: v.array(v.id("borrowRequests")) },
+  handler: async (ctx, args) => {
+    await requireUser(ctx);
+    const result: Record<
+      string,
+      { eventType: string; status: string; createdAt: number }
+    > = {};
+
+    await Promise.all(
+      args.requestIds.map(async (requestId) => {
+        const latest = await ctx.db
+          .query("automationLog")
+          .withIndex("by_requestId", (q) => q.eq("requestId", requestId))
+          .order("desc")
+          .first();
+
+        if (latest) {
+          result[requestId] = {
+            eventType: latest.eventType,
+            status: latest.status,
+            createdAt: latest.createdAt,
+          };
+        }
+      }),
+    );
+
+    return result;
   },
 });

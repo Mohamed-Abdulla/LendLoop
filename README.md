@@ -110,3 +110,39 @@ Because Convex runs in the cloud, it cannot reach `http://localhost:5678` or int
    ```
 
    > **Note:** If you restart `localtunnel` and receive a new subdomain, update `N8N_WEBHOOK_URL` in Convex (`npx convex env set N8N_WEBHOOK_URL ...`) accordingly.
+
+
+---
+
+## 4. Architecture
+
+- **Frontend (`src/app/`, `src/components/`, `src/constants/`):** Next.js App Router with Warm Daylight Light Mode (`#FAF8F5` linen canvas, `#FFFFFF` cards, `#15803D` primary, `#D97706` accent, `#E7E5E4` borders), Clerk authentication, and real-time Convex queries/mutations.
+- **Backend (`convex/`):** Convex database, server-side RBAC (`requireUser`, `requireAdmin`), loan state machine (`pending → approved | declined | cancelled`, `approved → returned`), in-app `notifications`, and scheduled `internalAction` webhook dispatchers.
+- **Automation (`n8n/`):** Self-hosted n8n workflows triggered by signed Convex webhooks for loan notifications and overdue reminders, reporting back via authenticated Convex HTTP endpoints.
+
+---
+
+## 5. Security & Data-Minimization Decisions
+
+- **Zero-PII Public Catalog:** `listPublicTools` returns only non-sensitive tool metadata (name, category, condition, description, availability). Owner emails, addresses, and internal IDs are never exposed to unauthenticated callers.
+- **Server-Side RBAC:** All role (`admin` vs `member`) and ownership checks are enforced inside Convex queries and mutations. Client-side role checks are used solely for UI navigation visibility.
+- **Signed Webhooks & Replay Protection:** Outbound Convex-to-n8n webhooks are signed with `HMAC-SHA256(N8N_WEBHOOK_SECRET)` in `X-LendLoop-Signature` and verified using `crypto.timingSafeEqual` with a ±5 minute timestamp replay window.
+- **Constant-Time API Key Verification:** Inbound n8n-to-Convex HTTP actions verify `CONVEX_HTTP_API_KEY` using constant-time comparison and reject empty or missing environment variables.
+
+---
+
+## 6. Running in Production
+
+1. **Deploy Convex:**
+   ```bash
+   npx convex deploy
+   ```
+   Ensure all production environment variables (`CLERK_JWT_ISSUER_DOMAIN`, `ADMIN_EMAILS`, `N8N_WEBHOOK_SECRET`, `CONVEX_HTTP_API_KEY`, `N8N_WEBHOOK_URL`) are set in the Convex production deployment.
+2. **Deploy Next.js:**
+   Build and run the production bundle (e.g., on Vercel or Node):
+   ```bash
+   npm run build
+   npm start
+   ```
+3. **Run n8n:**
+   Deploy n8n behind HTTPS using `docker-compose.yml` with a reverse proxy, and configure `N8N_WEBHOOK_URL` to point to the public HTTPS webhook endpoint.
