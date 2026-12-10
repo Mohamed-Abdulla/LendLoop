@@ -1,0 +1,10 @@
+# Production TLS termination in front of Kong API Gateway.
+# Replace {$LENDLOOP_DOMAIN} with your production domain (e.g. lendloop.example.com).
+{$LENDLOOP_DOMAIN:localhost} {
+	reverse_proxy kong:8000 {
+		header_up X-Real-IP {remote_host}
+		header_up X-Forwarded-Proto {scheme}
+	}
+
+	encode gzip zstd
+}
