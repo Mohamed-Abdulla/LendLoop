@@ -169,3 +169,22 @@ Exported n8n workflows are located in `n8n/workflows/`:
 - `request-notification.json` — verifies HMAC-SHA256 signatures and sends Telegram notifications for borrow request lifecycle events.
 - `overdue-reminders.json` — scheduled daily check that fetches overdue loans, sends Telegram reminders, and calls `/api/loans/reminder-ack` idempotently.
 - `error-handler.json` — catches and logs failed workflow executions.
+
+### Production Docker Stack (Kong + Caddy + Internal Services)
+
+To keep the repository clean and production-ready, `docker-compose.yml` exposes **only** `kong` on port `8000` (with `web:3000` and `n8n:5678` isolated on the internal `lendloop-net` bridge network) and includes `Caddyfile` for automatic HTTPS/TLS termination in production:
+
+- `kong/kong.yml`: DB-less declarative gateway routing `/` → `web:3000` and `/webhook` → `n8n:5678`, with rate limiting and security headers.
+- `Caddyfile`: Reverse proxy in front of `kong:8000` for automatic TLS (`{$LENDLOOP_DOMAIN}`).
+
+Start the production stack:
+
+```bash
+docker compose up -d --build
+```
+
+Stop and clean up:
+
+```bash
+docker compose down
+```
