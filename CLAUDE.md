@@ -20,7 +20,7 @@ All agents working on **LendLoop** MUST follow these rules without exception.
 - **Cryptography:** Sign exact serialized JSON body with `HMAC-SHA256(N8N_WEBHOOK_SECRET)` in `X-LendLoop-Signature`. Verify with `crypto.timingSafeEqual` and a ±5 minute `timestamp` replay window. Use constant-time comparison for `CONVEX_HTTP_API_KEY` and reject empty/missing env vars.
 
 ## 4. UI & Anti-AI-Slop Standards
-- **Palette:** Obsidian Black (`#090C10`), Crisp Emerald (`#10B981`), Warm Amber (`#F59E0B`). Zero generic purple/blue neon gradients.
+- **Palette:** Warm Daylight Light Mode — Linen canvas (`#FAF8F5`), Crisp White cards (`#FFFFFF`), Forest/Emerald primary (`#15803D`), Warm Amber accent (`#D97706`), Stone borders (`#E7E5E4`). Zero generic purple/blue neon gradients.
 - **Components & Blocks:** Always use `shadcn/ui` components and **Shadcn blocks** (e.g., for admin/dashboard sidebars, tables, dialogs) — pick a theme and do **not** reinvent or build from scratch what already exists in `shadcn/ui`. Add subtle Aceternity/Magic UI card/spotlight accents only where appropriate.
 - **Clean Code & Modularity:** Always write clean, modular code—split reusable components, extract shared helpers/hooks, and maintain clear abstractions rather than monolithic files.
 

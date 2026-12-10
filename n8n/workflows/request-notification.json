@@ -1,0 +1,262 @@
+{
+  "name": "LendLoop - Request Notification",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "lendloop-request-notification",
+        "responseMode": "responseNode",
+        "options": {
+          "rawBody": true
+        }
+      },
+      "id": "webhook-trigger",
+      "name": "Webhook Trigger",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        240,
+        300
+      ],
+      "webhookId": "lendloop-request-notification"
+    },
+    {
+      "parameters": {
+        "jsCode": "const crypto = require('crypto');\n\nconst item = $input.first();\nconst headers = item.json.headers || {};\n\nconst getHeader = (name) => {\n  const lower = name.toLowerCase();\n  for (const [k, v] of Object.entries(headers)) {\n    if (k.toLowerCase() === lower) return String(v ?? '');\n  }\n  return '';\n};\n\nconst secret = $env.N8N_WEBHOOK_SECRET || '';\nif (!secret) {\n  return [{ json: { valid: false, reason: 'Missing N8N_WEBHOOK_SECRET' } }];\n}\n\nlet rawBody = '';\nif (item.binary && item.binary.data && item.binary.data.data) {\n  rawBody = Buffer.from(item.binary.data.data, 'base64').toString('utf8');\n} else if (typeof item.json.rawBody === 'string') {\n  rawBody = item.json.rawBody;\n} else {\n  rawBody = JSON.stringify(item.json.body ?? item.json);\n}\n\nconst providedSigRaw = getHeader('x-lendloop-signature').trim();\nconst providedSig = providedSigRaw.startsWith('sha256=')\n  ? providedSigRaw.slice('sha256='.length)\n  : providedSigRaw;\n\nif (!providedSig) {\n  return [{ json: { valid: false, reason: 'Missing X-LendLoop-Signature' } }];\n}\n\nconst expectedSig = crypto\n  .createHmac('sha256', secret)\n  .update(rawBody, 'utf8')\n  .digest('hex');\n\nconst expectedBuf = Buffer.from(expectedSig, 'utf8');\nconst providedBuf = Buffer.from(providedSig, 'utf8');\n\nif (expectedBuf.length !== providedBuf.length || !crypto.timingSafeEqual(expectedBuf, providedBuf)) {\n  return [{ json: { valid: false, reason: 'Invalid signature' } }];\n}\n\nlet payload;\ntry {\n  payload = JSON.parse(rawBody);\n} catch {\n  return [{ json: { valid: false, reason: 'Invalid JSON payload' } }];\n}\n\nconst ts = Number(payload.timestamp);\nconst FIVE_MINUTES_MS = 5 * 60 * 1000;\nif (!Number.isFinite(ts) || Math.abs(Date.now() - ts) > FIVE_MINUTES_MS) {\n  return [{ json: { valid: false, reason: 'Stale or invalid timestamp' } }];\n}\n\nreturn [{\n  json: {\n    valid: true,\n    payload,\n  }\n}];"
+      },
+      "id": "verify-hmac",
+      "name": "Verify HMAC & Timestamp",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "is-valid",
+              "leftValue": "={{ $json.valid }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "if-valid",
+      "name": "Is Signature Valid?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        720,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: false, error: $json.reason || 'Unauthorized' }) }}",
+        "options": {
+          "responseCode": 401
+        }
+      },
+      "id": "respond-401",
+      "name": "Respond 401 Unauthorized",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        960,
+        460
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const payload = $input.first().json.payload || {};\n\nconst notification = {\n  eventType: String(payload.eventType || 'unknown'),\n  requestId: String(payload.requestId || ''),\n  toolId: String(payload.toolId || ''),\n  status: String(payload.status || ''),\n  startDate: payload.startDate ?? null,\n  endDate: payload.endDate ?? null,\n  timestamp: payload.timestamp ?? Date.now(),\n  message: `LendLoop ${payload.eventType || 'event'} for request ${payload.requestId || 'unknown'} (status: ${payload.status || 'unknown'})`,\n};\n\nconsole.log(JSON.stringify({\n  level: 'info',\n  source: 'lendloop-request-notification',\n  ...notification,\n}));\n\nreturn [{\n  json: {\n    notification,\n    hasNotificationWebhook: Boolean($env.NOTIFICATION_WEBHOOK_URL && String($env.NOTIFICATION_WEBHOOK_URL).trim()),\n  }\n}];"
+      },
+      "id": "format-notification",
+      "name": "Format Minimal Notification",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        960,
+        180
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "has-webhook-url",
+              "leftValue": "={{ $json.hasNotificationWebhook }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "if-notification-url",
+      "name": "Has Notification Webhook?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1200,
+        180
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'https://api.telegram.org/bot' + $env.TELEGRAM_BOT_TOKEN + '/sendMessage' }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ chat_id: $env.TELEGRAM_CHAT_ID, text: '🔔 LendLoop: ' + ($json.notification?.text || $json.eventType || 'Workflow event'), parse_mode: 'HTML' }) }}",
+        "options": {}
+      },
+      "id": "send-notification-http",
+      "name": "Send Telegram Notification",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1440,
+        100
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: true }) }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "respond-200",
+      "name": "Respond 200 OK",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1680,
+        180
+      ]
+    }
+  ],
+  "connections": {
+    "Webhook Trigger": {
+      "main": [
+        [
+          {
+            "node": "Verify HMAC & Timestamp",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify HMAC & Timestamp": {
+      "main": [
+        [
+          {
+            "node": "Is Signature Valid?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Signature Valid?": {
+      "main": [
+        [
+          {
+            "node": "Format Minimal Notification",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond 401 Unauthorized",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Minimal Notification": {
+      "main": [
+        [
+          {
+            "node": "Has Notification Webhook?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has Notification Webhook?": {
+      "main": [
+        [
+          {
+            "node": "Send Telegram Notification",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond 200 OK",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Telegram Notification": {
+      "main": [
+        [
+          {
+            "node": "Respond 200 OK",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": [
+    {
+      "name": "lendloop"
+    }
+  ],
+  "pinData": {},
+  "meta": {}
+}

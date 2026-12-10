@@ -21,12 +21,17 @@ export default defineSchema({
     condition: v.union(v.literal("new"), v.literal("good"), v.literal("fair")),
     isAvailable: v.boolean(),
     imageUrl: v.optional(v.string()),
+    imageStorageId: v.optional(v.id("_storage")),
     createdAt: v.number(),
     updatedAt: v.number(),
   })
     .index("by_ownerId", ["ownerId"])
     .index("by_category", ["category"])
-    .index("by_isAvailable", ["isAvailable"]),
+    .index("by_isAvailable", ["isAvailable"])
+    .searchIndex("search_name", {
+      searchField: "name",
+      filterFields: ["category", "isAvailable"],
+    }),
 
   borrowRequests: defineTable({
     toolId: v.id("tools"),
@@ -68,4 +73,13 @@ export default defineSchema({
   })
     .index("by_idempotencyKey", ["idempotencyKey"])
     .index("by_requestId", ["requestId"]),
+
+  notifications: defineTable({
+    userId: v.id("users"),
+    title: v.string(),
+    message: v.string(),
+    requestId: v.optional(v.id("borrowRequests")),
+    isRead: v.boolean(),
+    createdAt: v.number(),
+  }).index("by_userId_isRead", ["userId", "isRead"]),
 });

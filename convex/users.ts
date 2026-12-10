@@ -100,3 +100,18 @@ export const getCurrentUser = query({
       .unique();
   },
 });
+
+export const listAllUsers = query({
+  args: {},
+  handler: async (ctx) => {
+    await requireAdmin(ctx);
+    const users = await ctx.db.query("users").collect();
+    return users.map((u) => ({
+      _id: u._id,
+      name: u.name,
+      email: u.email,
+      role: u.role,
+      isTrustedLender: u.isTrustedLender,
+    }));
+  },
+});

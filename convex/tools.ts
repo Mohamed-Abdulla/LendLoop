@@ -36,6 +36,7 @@ export const listPublicTools = query({
         _id: tool._id,
         name: tool.name,
         category: tool.category,
+        imageUrl: tool.imageUrl,
       })),
     };
   },
@@ -102,7 +103,13 @@ export const getTool = query({
   args: { toolId: v.id("tools") },
   handler: async (ctx, args) => {
     await requireUser(ctx);
-    return await ctx.db.get(args.toolId);
+    const tool = await ctx.db.get(args.toolId);
+    if (!tool) return null;
+    const owner = await ctx.db.get(tool.ownerId);
+    return {
+      ...tool,
+      isTrustedLender: owner?.isTrustedLender ?? false,
+    };
   },
 });
 
@@ -116,6 +123,7 @@ export const createTool = mutation({
     category: v.string(),
     condition: toolConditionValidator,
     imageUrl: v.optional(v.string()),
+    imageStorageId: v.optional(v.id("_storage")),
   },
   handler: async (ctx, args) => {
     const user = await requireUser(ctx);
@@ -127,6 +135,14 @@ export const createTool = mutation({
       throw new Error("Name, description, and category are required.");
     }
 
+    let resolvedImageUrl = args.imageUrl?.trim() || undefined;
+    if (args.imageStorageId) {
+      const storageUrl = await ctx.storage.getUrl(args.imageStorageId);
+      if (storageUrl) {
+        resolvedImageUrl = storageUrl;
+      }
+    }
+
     const now = Date.now();
     return await ctx.db.insert("tools", {
       ownerId: user._id,
@@ -135,7 +151,8 @@ export const createTool = mutation({
       category,
       condition: args.condition,
       isAvailable: true,
-      imageUrl: args.imageUrl?.trim() || undefined,
+      imageUrl: resolvedImageUrl,
+      imageStorageId: args.imageStorageId,
       createdAt: now,
       updatedAt: now,
     });
@@ -154,6 +171,7 @@ export const updateTool = mutation({
     condition: v.optional(toolConditionValidator),
     isAvailable: v.optional(v.boolean()),
     imageUrl: v.optional(v.string()),
+    imageStorageId: v.optional(v.id("_storage")),
   },
   handler: async (ctx, args) => {
     const tool = await ctx.db.get(args.toolId);
@@ -191,9 +209,136 @@ export const updateTool = mutation({
     if (args.imageUrl !== undefined) {
       patch.imageUrl = args.imageUrl.trim() || undefined;
     }
+    if (args.imageStorageId !== undefined) {
+      patch.imageStorageId = args.imageStorageId;
+      const storageUrl = await ctx.storage.getUrl(args.imageStorageId);
+      if (storageUrl) {
+        patch.imageUrl = storageUrl;
+      }
+    }
 
     await ctx.db.patch(args.toolId, patch);
     return args.toolId;
+  },
+});
+
+/**
+ * Generate a short-lived Convex File Storage upload URL for tool images.
+ */
+export const generateUploadUrl = mutation({
+  args: {},
+  handler: async (ctx) => {
+    await requireUser(ctx);
+    return await ctx.storage.generateUploadUrl();
+  },
+});
+
+const sortValidator = v.optional(
+  v.union(v.literal("newest"), v.literal("name_asc"), v.literal("name_desc")),
+);
+
+/**
+ * Paginated, searchable, sortable public catalog query (zero PII).
+ */
+export const listPublicToolsPaginated = query({
+  args: {
+    paginationOpts: paginationOptsValidator,
+    category: v.optional(v.string()),
+    search: v.optional(v.string()),
+    sort: sortValidator,
+  },
+  handler: async (ctx, args) => {
+    const search = args.search?.trim();
+    const result = search
+      ? await ctx.db
+          .query("tools")
+          .withSearchIndex("search_name", (q) => {
+            const base = q.search("name", search).eq("isAvailable", true);
+            return args.category ? base.eq("category", args.category) : base;
+          })
+          .paginate(args.paginationOpts)
+      : await (args.category
+          ? ctx.db
+              .query("tools")
+              .withIndex("by_category", (q) => q.eq("category", args.category!))
+              .filter((q) => q.eq(q.field("isAvailable"), true))
+          : ctx.db
+              .query("tools")
+              .withIndex("by_isAvailable", (q) => q.eq("isAvailable", true))
+        )
+          .order("desc")
+          .paginate(args.paginationOpts);
+
+    const page = result.page.map((tool) => ({
+      _id: tool._id,
+      name: tool.name,
+      category: tool.category,
+      imageUrl: tool.imageUrl,
+    }));
+
+    if (args.sort === "name_asc") {
+      page.sort((a, b) => a.name.localeCompare(b.name));
+    } else if (args.sort === "name_desc") {
+      page.sort((a, b) => b.name.localeCompare(a.name));
+    }
+
+    return { ...result, page };
+  },
+});
+
+/**
+ * Paginated, searchable, sortable authenticated catalog query.
+ */
+export const listToolsPaginated = query({
+  args: {
+    paginationOpts: paginationOptsValidator,
+    category: v.optional(v.string()),
+    search: v.optional(v.string()),
+    sort: sortValidator,
+  },
+  handler: async (ctx, args) => {
+    await requireUser(ctx);
+    const search = args.search?.trim();
+    const result = search
+      ? await ctx.db
+          .query("tools")
+          .withSearchIndex("search_name", (q) => {
+            const base = q.search("name", search);
+            return args.category ? base.eq("category", args.category) : base;
+          })
+          .paginate(args.paginationOpts)
+      : await (args.category
+          ? ctx.db
+              .query("tools")
+              .withIndex("by_category", (q) => q.eq("category", args.category!))
+          : ctx.db.query("tools")
+        )
+          .order("desc")
+          .paginate(args.paginationOpts);
+
+    const page = [...result.page];
+    if (args.sort === "name_asc") {
+      page.sort((a, b) => a.name.localeCompare(b.name));
+    } else if (args.sort === "name_desc") {
+      page.sort((a, b) => b.name.localeCompare(a.name));
+    }
+
+    const ownerIds = [...new Set(page.map((t) => t.ownerId))];
+    const owners = await Promise.all(ownerIds.map((id) => ctx.db.get(id)));
+    const trustedByOwnerId = new Map(
+      ownerIds.map((id, idx) => [
+        id,
+        owners[idx]?.isTrustedLender ?? false,
+      ] as const),
+    );
+
+    return {
+      ...result,
+      page: page.map((tool) => ({
+        ...tool,
+        isTrustedLender: trustedByOwnerId.get(tool.ownerId) ?? false,
+      })),
+    };
   },
 });
 

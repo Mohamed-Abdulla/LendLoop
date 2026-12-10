@@ -1,0 +1,33 @@
+_format_version: "3.0"
+_transform: true
+
+services:
+  - name: lendloop-web
+    url: http://web:3000
+    routes:
+      - name: web-route
+        paths:
+          - /
+        strip_path: false
+        preserve_host: true
+
+  - name: lendloop-n8n-webhook
+    url: http://n8n:5678
+    routes:
+      - name: n8n-webhook-route
+        paths:
+          - /webhook
+        strip_path: false
+
+plugins:
+  - name: rate-limiting
+    config:
+      minute: 120
+      policy: local
+  - name: response-transformer
+    config:
+      add:
+        headers:
+          - "X-Content-Type-Options:nosniff"
+          - "X-Frame-Options:DENY"
+          - "Referrer-Policy:strict-origin-when-cross-origin"

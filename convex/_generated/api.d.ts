@@ -12,7 +12,9 @@ import type * as http from "../http.js";
 import type * as lib_env from "../lib/env.js";
 import type * as lib_hmac from "../lib/hmac.js";
 import type * as lib_rbac from "../lib/rbac.js";
+import type * as notifications from "../notifications.js";
 import type * as requests from "../requests.js";
+import type * as seed from "../seed.js";
 import type * as tools from "../tools.js";
 import type * as users from "../users.js";
 
@@ -27,7 +29,9 @@ declare const fullApi: ApiFromModules<{
   "lib/env": typeof lib_env;
   "lib/hmac": typeof lib_hmac;
   "lib/rbac": typeof lib_rbac;
+  notifications: typeof notifications;
   requests: typeof requests;
+  seed: typeof seed;
   tools: typeof tools;
   users: typeof users;
 }>;
