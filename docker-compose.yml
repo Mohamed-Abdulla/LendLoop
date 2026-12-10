@@ -1,0 +1,38 @@
+services:
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: ${NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY}
+        NEXT_PUBLIC_CONVEX_URL: ${NEXT_PUBLIC_CONVEX_URL}
+    ports:
+      - "3000:3000"
+    environment:
+      - NODE_ENV=production
+      - NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=${NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY}
+      - CLERK_SECRET_KEY=${CLERK_SECRET_KEY}
+      - NEXT_PUBLIC_CONVEX_URL=${NEXT_PUBLIC_CONVEX_URL}
+    networks:
+      - lendloop-net
+
+  n8n:
+    image: n8nio/n8n:1.80.3
+    environment:
+      - NODE_FUNCTION_ALLOW_BUILTIN=crypto
+      - N8N_BLOCK_ENV_ACCESS_IN_NODE=false
+      - N8N_WEBHOOK_SECRET=${N8N_WEBHOOK_SECRET}
+      - CONVEX_HTTP_API_KEY=${CONVEX_HTTP_API_KEY}
+      - NOTIFICATION_WEBHOOK_URL=${NOTIFICATION_WEBHOOK_URL}
+      - CONVEX_SITE_URL=${CONVEX_SITE_URL}
+    volumes:
+      - n8n_data:/home/node/.n8n
+    networks:
+      - lendloop-net
+
+networks:
+  lendloop-net:
+    driver: bridge
+
+volumes:
+  n8n_data:
