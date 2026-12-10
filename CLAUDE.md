@@ -25,6 +25,7 @@ All agents working on **LendLoop** MUST follow these rules without exception.
 - **Clean Code & Modularity:** Always write clean, modular code—split reusable components, extract shared helpers/hooks, and maintain clear abstractions rather than monolithic files.
 
 ## 5. Verification & Reporting
+- Always run `npm run arch:guard` before every commit.
 - Never claim a phase is complete without running its **Verification** commands after the final edit and observing them pass.
 - Every agent must end its phase report with:
   1. **Files Created / Modified**
