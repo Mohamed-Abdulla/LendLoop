@@ -1,0 +1,188 @@
+{
+  "components.json": {
+    "mtime": 1796902225.1064498,
+    "seen": 1796902312.4494112,
+    "ast_hash": "fc5c9e9a7b93eeb2f7b4e1ce0959e4a6",
+    "semantic_hash": ""
+  },
+  "docker-compose.yml": {
+    "mtime": 1796903461.8171003,
+    "seen": 1796903480.303537,
+    "ast_hash": "8ab4459f5ee71b2ad0f1a6b204b2c766",
+    "semantic_hash": ""
+  },
+  "eslint.config.mjs": {
+    "mtime": 1796902116.3396323,
+    "seen": 1796902312.449418,
+    "ast_hash": "dfa1f5f6a7037bf39dc510f30b180002",
+    "semantic_hash": ""
+  },
+  "next.config.ts": {
+    "mtime": 1796902294.555481,
+    "seen": 1796902312.449419,
+    "ast_hash": "13c8d3bd3d60b34a93c20507121d2629",
+    "semantic_hash": ""
+  },
+  "package.json": {
+    "mtime": 1796902879.3107567,
+    "seen": 1796903480.30354,
+    "ast_hash": "fb789466cc0b901bf79fdfe6ec0fb941",
+    "semantic_hash": ""
+  },
+  "src/app/architecture/page.tsx": {
+    "mtime": 1796902274.0973372,
+    "seen": 1796902312.4494212,
+    "ast_hash": "9b9f500122fb728a646b1305fe9f99fc",
+    "semantic_hash": ""
+  },
+  "src/app/layout.tsx": {
+    "mtime": 1796903050.574976,
+    "seen": 1796903480.303542,
+    "ast_hash": "4dd700ae9a94bd7d783dbb51c6048414",
+    "semantic_hash": ""
+  },
+  "src/app/page.tsx": {
+    "mtime": 1796902116.3415835,
+    "seen": 1796902312.449423,
+    "ast_hash": "7960d56e7fc48ecd789e2fd32155fa90",
+    "semantic_hash": ""
+  },
+  "src/components/providers/convex-client-provider.tsx": {
+    "mtime": 1796902248.4373016,
+    "seen": 1796902312.449423,
+    "ast_hash": "b73f0921912ee6255b16336faf5a6b3d",
+    "semantic_hash": ""
+  },
+  "src/components/ui/button.tsx": {
+    "mtime": 1796902229.835752,
+    "seen": 1796902312.4494238,
+    "ast_hash": "2700bddde0ac66fc6f2fc1b56fcfdc2d",
+    "semantic_hash": ""
+  },
+  "src/lib/utils.ts": {
+    "mtime": 1796902229.8367257,
+    "seen": 1796902312.449425,
+    "ast_hash": "0482d21cfeab8cfcfe44f94927e45afb",
+    "semantic_hash": ""
+  },
+  "tsconfig.json": {
+    "mtime": 1796902116.3409154,
+    "seen": 1796902312.449426,
+    "ast_hash": "ee17fd1c97c735e9f3564e3f5251f125",
+    "semantic_hash": ""
+  },
+  "AGENTS.md": {
+    "mtime": 1796902169.7475908,
+    "seen": 1796902312.449426,
+    "ast_hash": "52c86b72e163b3f31eb1ecba5472250d",
+    "semantic_hash": ""
+  },
+  "CLAUDE.md": {
+    "mtime": 1796902631.0716102,
+    "seen": 1796903480.3035479,
+    "ast_hash": "fee642ce83ccb4ac265592da03ecc6b0",
+    "semantic_hash": ""
+  },
+  "GEMINI.md": {
+    "mtime": 1796901336.0389159,
+    "seen": 1796902312.449428,
+    "ast_hash": "6913b48240d6225c3bab6fca57321dd3",
+    "semantic_hash": ""
+  },
+  "README.md": {
+    "mtime": 1796902116.3393922,
+    "seen": 1796902312.449428,
+    "ast_hash": "f15aaa42d5d299d091b1171097ea56ad",
+    "semantic_hash": ""
+  },
+  "docs/PHASE_1_FOUNDATION_AND_DOCKER.md": {
+    "mtime": 1796901934.304604,
+    "seen": 1796902312.449429,
+    "ast_hash": "a11f80e9b44cd6ab60d1084511a78ae8",
+    "semantic_hash": ""
+  },
+  "docs/PHASE_2_CONVEX_BACKEND_AND_SECURITY.md": {
+    "mtime": 1796903772.8075988,
+    "seen": 1796903791.814093,
+    "ast_hash": "8af83d57abd2b0c32583fbea01278258",
+    "semantic_hash": ""
+  },
+  "docs/PHASE_3_N8N_WORKFLOWS.md": {
+    "mtime": 1796901336.0525298,
+    "seen": 1796902312.449431,
+    "ast_hash": "f32e197920e7ed7661dde6c469534a30",
+    "semantic_hash": ""
+  },
+  "docs/PHASE_4_FRONTEND_FEATURES.md": {
+    "mtime": 1796901760.4249287,
+    "seen": 1796902312.449431,
+    "ast_hash": "1182dbe9aeaf7146ea9029755bc84d2a",
+    "semantic_hash": ""
+  },
+  "docs/PHASE_5_TESTS_AND_VERIFICATION.md": {
+    "mtime": 1796901336.061611,
+    "seen": 1796902312.4494321,
+    "ast_hash": "5c486057a49ee0f0caac8708c859042c",
+    "semantic_hash": ""
+  },
+  "implementation_plan.md": {
+    "mtime": 1796901054.7904859,
+    "seen": 1796902312.449433,
+    "ast_hash": "8bd7447c7c1e7b5f7637ee10636aa6bc",
+    "semantic_hash": ""
+  },
+  "public/file.svg": {
+    "mtime": 1796902116.3398829,
+    "seen": 1796902312.449434,
+    "ast_hash": "d09f95206c3fa0bb9bd9fefabfd0ea71",
+    "semantic_hash": ""
+  },
+  "public/globe.svg": {
+    "mtime": 1796902116.339766,
+    "seen": 1796902312.449434,
+    "ast_hash": "2aaafa6a49b6563925fe440891e32717",
+    "semantic_hash": ""
+  },
+  "public/next.svg": {
+    "mtime": 1796902116.3399737,
+    "seen": 1796902312.449435,
+    "ast_hash": "8e061864f388b47f33a1c3780831193e",
+    "semantic_hash": ""
+  },
+  "public/vercel.svg": {
+    "mtime": 1796902116.3399343,
+    "seen": 1796902312.4494379,
+    "ast_hash": "c0af2f507b369b085b35ef4bbe3bcf1e",
+    "semantic_hash": ""
+  },
+  "public/window.svg": {
+    "mtime": 1796902116.3397994,
+    "seen": 1796902312.449439,
+    "ast_hash": "a2760511c65806022ad20adf74370ff3",
+    "semantic_hash": ""
+  },
+  "docker-compose.dev.yml": {
+    "mtime": 1796903461.8315015,
+    "seen": 1796903480.3035352,
+    "ast_hash": "997cd1f8358427e75265c5b5c8aec675",
+    "semantic_hash": ""
+  },
+  "src/proxy.ts": {
+    "mtime": 1796902658.9681067,
+    "seen": 1796903480.3035462,
+    "ast_hash": "568c473025de8e11e93ab01244467f80",
+    "semantic_hash": ""
+  },
+  "docs/completed/PHASE_1_COMPLETED.md": {
+    "mtime": 1796903464.7604768,
+    "seen": 1796903480.303554,
+    "ast_hash": "53326da9982bae6b2c4206392b1a648e",
+    "semantic_hash": ""
+  },
+  "package-lock.json": {
+    "mtime": 1796902883.1389916,
+    "seen": 1796903480.30356,
+    "ast_hash": "25094d5cbad01316c406c8af256cd560",
+    "semantic_hash": ""
+  }
+}
