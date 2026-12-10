@@ -9,6 +9,7 @@ services:
         paths:
           - /
         strip_path: false
+        preserve_host: true
 
   - name: lendloop-n8n-webhook
     url: http://n8n:5678
