@@ -1,0 +1,53 @@
+{
+  "name": "LendLoop - Error Handler",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "error-trigger",
+      "name": "Error Trigger",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        240,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const item = $input.first().json || {};\nconst execution = item.execution || {};\nconst workflow = item.workflow || {};\nconst rawError = execution.error?.message || item.error?.message || JSON.stringify(execution.error || item.error || 'Unknown workflow error');\n\nconst sanitize = (input) => {\n  let text = String(input);\n  // Strip Bearer / Authorization headers\n  text = text.replace(/(Authorization\\s*[:=]\\s*['\"]?)(Bearer\\s+)?[^\\s,'\";\\]}]+/gi, '$1[REDACTED]');\n  // Strip X-LendLoop-Signature headers\n  text = text.replace(/(X-LendLoop-Signature\\s*[:=]\\s*['\"]?)[^\\s,'\";\\]}]+/gi, '$1[REDACTED]');\n  // Strip Cookie / Set-Cookie headers\n  text = text.replace(/((?:Set-)?Cookie\\s*[:=]\\s*['\"]?)[^\\r\\n'\"]+/gi, '$1[REDACTED]');\n  // Strip URL query parameters\n  text = text.replace(/(https?:\\/\\/[^\\s?#]+)\\?[^\\s#\"']*/gi, '$1?[REDACTED]');\n  return text;\n};\n\nconst record = {\n  level: 'error',\n  source: 'lendloop-error-handler',\n  workflowName: workflow.name || 'unknown',\n  workflowId: workflow.id || 'unknown',\n  executionId: execution.id || 'unknown',\n  sanitizedError: sanitize(rawError),\n  timestamp: new Date().toISOString(),\n};\n\nconsole.error(JSON.stringify(record));\nreturn [{ json: record }];"
+      },
+      "id": "sanitize-error",
+      "name": "Sanitize & Log Error",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        300
+      ]
+    }
+  ],
+  "connections": {
+    "Error Trigger": {
+      "main": [
+        [
+          {
+            "node": "Sanitize & Log Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": [
+    {
+      "name": "lendloop"
+    }
+  ],
+  "pinData": {},
+  "meta": {}
+}
