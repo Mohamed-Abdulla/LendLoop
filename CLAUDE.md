@@ -25,9 +25,28 @@ All agents working on **LendLoop** MUST follow these rules without exception.
 - **Clean Code & Modularity:** Always write clean, modular code—split reusable components, extract shared helpers/hooks, and maintain clear abstractions rather than monolithic files.
 
 ## 5. Verification & Reporting
+- Always run `npm run arch:guard` before every commit.
 - Never claim a phase is complete without running its **Verification** commands after the final edit and observing them pass.
 - Every agent must end its phase report with:
   1. **Files Created / Modified**
   2. **Verification Results** (exact commands + pass/fail output)
   3. **Graphify Status** (`graphify update` run)
   4. **Handoff Notes / Blockers** for the next phase
+
+<!-- BEGIN:convex-agent-rules -->
+
+## This is NOT the Convex you know
+
+<!-- prettier-ignore -->
+This version of Convex may differ from your training data: APIs, conventions and
+recommended components may all have changed. Before writing any Convex code,
+read `node_modules/convex/docs/what-to-use-when.md` first, then the relevant
+guide in `node_modules/convex/docs/`. They match the installed version.
+
+`node_modules/convex/docs/index.md` lists every page.
+
+`npx convex dev` adds this block back if it's removed, so commit it with your
+work.
+
+<!-- To turn this off, run npx convex ai-files disable. -->
+<!-- END:convex-agent-rules -->
