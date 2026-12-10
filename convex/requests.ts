@@ -1,0 +1,561 @@
+import { paginationOptsValidator } from "convex/server";
+import { v } from "convex/values";
+import { internal } from "./_generated/api";
+import {
+  internalAction,
+  internalMutation,
+  internalQuery,
+  mutation,
+  query,
+} from "./_generated/server";
+import { getN8nWebhookSecret, getN8nWebhookUrl } from "./lib/env";
+import { signWebhookPayload } from "./lib/hmac";
+import { requireAdmin, requireOwnerOrAdmin, requireUser } from "./lib/rbac";
+
+const MAX_WEBHOOK_ATTEMPTS = 3;
+
+const requestStatusValidator = v.union(
+  v.literal("pending"),
+  v.literal("approved"),
+  v.literal("declined"),
+  v.literal("returned"),
+  v.literal("cancelled"),
+);
+
+function rangesOverlap(
+  startA: number,
+  endA: number,
+  startB: number,
+  endB: number,
+): boolean {
+  return startA <= endB && startB <= endA;
+}
+
+/**
+ * List borrow requests created by the current user.
+ */
+export const listMyRequests = query({
+  args: {
+    paginationOpts: paginationOptsValidator,
+    status: v.optional(requestStatusValidator),
+  },
+  handler: async (ctx, args) => {
+    const user = await requireUser(ctx);
+
+    const q = args.status
+      ? ctx.db
+          .query("borrowRequests")
+          .withIndex("by_requesterId_status", (idx) =>
+            idx.eq("requesterId", user._id).eq("status", args.status!),
+          )
+      : ctx.db
+          .query("borrowRequests")
+          .withIndex("by_requesterId_status", (idx) =>
+            idx.eq("requesterId", user._id),
+          );
+
+    return await q.order("desc").paginate(args.paginationOpts);
+  },
+});
+
+/**
+ * List incoming borrow requests for tools owned by the current user.
+ */
+export const listIncomingRequests = query({
+  args: {
+    paginationOpts: paginationOptsValidator,
+    status: v.optional(requestStatusValidator),
+  },
+  handler: async (ctx, args) => {
+    const user = await requireUser(ctx);
+
+    const q = args.status
+      ? ctx.db
+          .query("borrowRequests")
+          .withIndex("by_ownerId_status", (idx) =>
+            idx.eq("ownerId", user._id).eq("status", args.status!),
+          )
+      : ctx.db
+          .query("borrowRequests")
+          .withIndex("by_ownerId_status", (idx) =>
+            idx.eq("ownerId", user._id),
+          );
+
+    return await q.order("desc").paginate(args.paginationOpts);
+  },
+});
+
+/**
+ * Admin-only query to list all borrow requests.
+ */
+export const listAllRequests = query({
+  args: {
+    paginationOpts: paginationOptsValidator,
+    status: v.optional(requestStatusValidator),
+  },
+  handler: async (ctx, args) => {
+    await requireAdmin(ctx);
+
+    const q = args.status
+      ? ctx.db
+          .query("borrowRequests")
+          .withIndex("by_status_endDate", (idx) =>
+            idx.eq("status", args.status!),
+          )
+      : ctx.db.query("borrowRequests");
+
+    return await q.order("desc").paginate(args.paginationOpts);
+  },
+});
+
+/**
+ * Create a new borrow request.
+ * Blocks self-borrowing. Auto-approves if the tool owner is a trusted lender
+ * and there are no overlapping approved requests.
+ */
+export const createRequest = mutation({
+  args: {
+    toolId: v.id("tools"),
+    startDate: v.number(),
+    endDate: v.number(),
+    notes: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const user = await requireUser(ctx);
+
+    if (args.startDate >= args.endDate) {
+      throw new Error("End date must be after start date.");
+    }
+
+    const tool = await ctx.db.get(args.toolId);
+    if (!tool) {
+      throw new Error("Tool not found.");
+    }
+    if (!tool.isAvailable) {
+      throw new Error("Tool is not currently available.");
+    }
+    if (tool.ownerId === user._id) {
+      throw new Error("Forbidden: you cannot borrow your own tool.");
+    }
+
+    const owner = await ctx.db.get(tool.ownerId);
+    let initialStatus: "pending" | "approved" = "pending";
+
+    if (owner?.isTrustedLender) {
+      const existingApproved = await ctx.db
+        .query("borrowRequests")
+        .withIndex("by_toolId_status", (q) =>
+          q.eq("toolId", args.toolId).eq("status", "approved"),
+        )
+        .collect();
+
+      const hasOverlap = existingApproved.some((req) =>
+        rangesOverlap(args.startDate, args.endDate, req.startDate, req.endDate),
+      );
+
+      if (!hasOverlap) {
+        initialStatus = "approved";
+      }
+    }
+
+    const now = Date.now();
+    const requestId = await ctx.db.insert("borrowRequests", {
+      toolId: args.toolId,
+      requesterId: user._id,
+      ownerId: tool.ownerId,
+      status: initialStatus,
+      startDate: args.startDate,
+      endDate: args.endDate,
+      notes: args.notes?.trim() || undefined,
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    const eventType =
+      initialStatus === "approved" ? "request.approved" : "request.created";
+    const payload = JSON.stringify({
+      eventType,
+      requestId,
+      toolId: args.toolId,
+      requesterId: user._id,
+      ownerId: tool.ownerId,
+      status: initialStatus,
+      startDate: args.startDate,
+      endDate: args.endDate,
+      timestamp: now,
+    });
+
+    await ctx.scheduler.runAfter(0, internal.requests.sendWebhookWithRetry, {
+      requestId,
+      eventType,
+      payload,
+      attempt: 1,
+      idempotencyKey: `${eventType}:${requestId}:${now}`,
+    });
+
+    return requestId;
+  },
+});
+
+/**
+ * Approve a pending borrow request (owner or admin only).
+ * Checks [startDate, endDate] overlap against existing approved requests.
+ */
+export const approveRequest = mutation({
+  args: { requestId: v.id("borrowRequests") },
+  handler: async (ctx, args) => {
+    const request = await ctx.db.get(args.requestId);
+    if (!request) {
+      throw new Error("Borrow request not found.");
+    }
+
+    await requireOwnerOrAdmin(ctx, request.ownerId);
+
+    if (request.status !== "pending") {
+      throw new Error(
+        `Invalid state transition: cannot approve a ${request.status} request.`,
+      );
+    }
+
+    const existingApproved = await ctx.db
+      .query("borrowRequests")
+      .withIndex("by_toolId_status", (q) =>
+        q.eq("toolId", request.toolId).eq("status", "approved"),
+      )
+      .collect();
+
+    const hasOverlap = existingApproved.some((existing) =>
+      rangesOverlap(
+        request.startDate,
+        request.endDate,
+        existing.startDate,
+        existing.endDate,
+      ),
+    );
+
+    if (hasOverlap) {
+      throw new Error(
+        "Schedule conflict: tool already has an approved loan overlapping these dates.",
+      );
+    }
+
+    const now = Date.now();
+    await ctx.db.patch(args.requestId, {
+      status: "approved",
+      updatedAt: now,
+    });
+
+    const payload = JSON.stringify({
+      eventType: "request.approved",
+      requestId: args.requestId,
+      toolId: request.toolId,
+      requesterId: request.requesterId,
+      ownerId: request.ownerId,
+      status: "approved",
+      startDate: request.startDate,
+      endDate: request.endDate,
+      timestamp: now,
+    });
+
+    await ctx.scheduler.runAfter(0, internal.requests.sendWebhookWithRetry, {
+      requestId: args.requestId,
+      eventType: "request.approved",
+      payload,
+      attempt: 1,
+      idempotencyKey: `request.approved:${args.requestId}:${now}`,
+    });
+
+    return args.requestId;
+  },
+});
+
+/**
+ * Decline a pending borrow request (owner or admin only).
+ */
+export const declineRequest = mutation({
+  args: { requestId: v.id("borrowRequests") },
+  handler: async (ctx, args) => {
+    const request = await ctx.db.get(args.requestId);
+    if (!request) {
+      throw new Error("Borrow request not found.");
+    }
+
+    await requireOwnerOrAdmin(ctx, request.ownerId);
+
+    if (request.status !== "pending") {
+      throw new Error(
+        `Invalid state transition: cannot decline a ${request.status} request.`,
+      );
+    }
+
+    const now = Date.now();
+    await ctx.db.patch(args.requestId, {
+      status: "declined",
+      updatedAt: now,
+    });
+
+    const payload = JSON.stringify({
+      eventType: "request.declined",
+      requestId: args.requestId,
+      toolId: request.toolId,
+      requesterId: request.requesterId,
+      ownerId: request.ownerId,
+      status: "declined",
+      timestamp: now,
+    });
+
+    await ctx.scheduler.runAfter(0, internal.requests.sendWebhookWithRetry, {
+      requestId: args.requestId,
+      eventType: "request.declined",
+      payload,
+      attempt: 1,
+      idempotencyKey: `request.declined:${args.requestId}:${now}`,
+    });
+
+    return args.requestId;
+  },
+});
+
+/**
+ * Cancel a pending borrow request (requester or admin only).
+ */
+export const cancelRequest = mutation({
+  args: { requestId: v.id("borrowRequests") },
+  handler: async (ctx, args) => {
+    const request = await ctx.db.get(args.requestId);
+    if (!request) {
+      throw new Error("Borrow request not found.");
+    }
+
+    await requireOwnerOrAdmin(ctx, request.requesterId);
+
+    if (request.status !== "pending") {
+      throw new Error(
+        `Invalid state transition: cannot cancel a ${request.status} request.`,
+      );
+    }
+
+    const now = Date.now();
+    await ctx.db.patch(args.requestId, {
+      status: "cancelled",
+      updatedAt: now,
+    });
+
+    return args.requestId;
+  },
+});
+
+/**
+ * Mark an approved borrow request as returned (owner or admin only).
+ */
+export const markReturned = mutation({
+  args: { requestId: v.id("borrowRequests") },
+  handler: async (ctx, args) => {
+    const request = await ctx.db.get(args.requestId);
+    if (!request) {
+      throw new Error("Borrow request not found.");
+    }
+
+    await requireOwnerOrAdmin(ctx, request.ownerId);
+
+    if (request.status !== "approved") {
+      throw new Error(
+        `Invalid state transition: cannot mark a ${request.status} request as returned.`,
+      );
+    }
+
+    const now = Date.now();
+    await ctx.db.patch(args.requestId, {
+      status: "returned",
+      updatedAt: now,
+    });
+
+    const payload = JSON.stringify({
+      eventType: "request.returned",
+      requestId: args.requestId,
+      toolId: request.toolId,
+      requesterId: request.requesterId,
+      ownerId: request.ownerId,
+      status: "returned",
+      timestamp: now,
+    });
+
+    await ctx.scheduler.runAfter(0, internal.requests.sendWebhookWithRetry, {
+      requestId: args.requestId,
+      eventType: "request.returned",
+      payload,
+      attempt: 1,
+      idempotencyKey: `request.returned:${args.requestId}:${now}`,
+    });
+
+    return args.requestId;
+  },
+});
+
+/**
+ * Internal mutation to log every webhook attempt and outcome to automationLog.
+ */
+export const recordAutomationLog = internalMutation({
+  args: {
+    requestId: v.optional(v.id("borrowRequests")),
+    idempotencyKey: v.string(),
+    eventType: v.string(),
+    status: v.union(
+      v.literal("pending"),
+      v.literal("sent"),
+      v.literal("failed"),
+      v.literal("acknowledged"),
+    ),
+    attempt: v.number(),
+    payload: v.optional(v.string()),
+    error: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const now = Date.now();
+    return await ctx.db.insert("automationLog", {
+      requestId: args.requestId,
+      idempotencyKey: args.idempotencyKey,
+      eventType: args.eventType,
+      status: args.status,
+      attempt: args.attempt,
+      payload: args.payload,
+      error: args.error,
+      createdAt: now,
+      updatedAt: now,
+    });
+  },
+});
+
+/**
+ * Internal action that delivers signed webhooks with exponential backoff (up to 3x)
+ * and logs every attempt/outcome to automationLog.
+ */
+export const sendWebhookWithRetry = internalAction({
+  args: {
+    requestId: v.id("borrowRequests"),
+    eventType: v.string(),
+    payload: v.string(),
+    attempt: v.number(),
+    idempotencyKey: v.string(),
+  },
+  handler: async (ctx, args) => {
+    await ctx.runMutation(internal.requests.recordAutomationLog, {
+      requestId: args.requestId,
+      idempotencyKey: `${args.idempotencyKey}:attempt:${args.attempt}`,
+      eventType: args.eventType,
+      status: "pending",
+      attempt: args.attempt,
+      payload: args.payload,
+    });
+
+    try {
+      const secret = getN8nWebhookSecret();
+      const webhookUrl = getN8nWebhookUrl();
+      const signature = await signWebhookPayload(args.payload, secret);
+
+      const response = await fetch(webhookUrl, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-LendLoop-Signature": signature,
+          "X-LendLoop-Idempotency-Key": args.idempotencyKey,
+        },
+        body: args.payload,
+      });
+
+      if (!response.ok) {
+        throw new Error(`Webhook HTTP ${response.status}: ${response.statusText}`);
+      }
+
+      await ctx.runMutation(internal.requests.recordAutomationLog, {
+        requestId: args.requestId,
+        idempotencyKey: args.idempotencyKey,
+        eventType: args.eventType,
+        status: "sent",
+        attempt: args.attempt,
+        payload: args.payload,
+      });
+    } catch (err) {
+      const errorMessage =
+        err instanceof Error ? err.message : "Unknown webhook error";
+
+      await ctx.runMutation(internal.requests.recordAutomationLog, {
+        requestId: args.requestId,
+        idempotencyKey: `${args.idempotencyKey}:failed:${args.attempt}`,
+        eventType: args.eventType,
+        status: "failed",
+        attempt: args.attempt,
+        payload: args.payload,
+        error: errorMessage,
+      });
+
+      if (args.attempt < MAX_WEBHOOK_ATTEMPTS) {
+        const backoffMs = Math.pow(2, args.attempt - 1) * 1000;
+        await ctx.scheduler.runAfter(
+          backoffMs,
+          internal.requests.sendWebhookWithRetry,
+          {
+            requestId: args.requestId,
+            eventType: args.eventType,
+            payload: args.payload,
+            attempt: args.attempt + 1,
+            idempotencyKey: args.idempotencyKey,
+          },
+        );
+      }
+    }
+  },
+});
+
+/**
+ * Internal query for overdue approved loans using the by_status_endDate index.
+ */
+export const listOverdueLoans = internalQuery({
+  args: { now: v.number() },
+  handler: async (ctx, args) => {
+    return await ctx.db
+      .query("borrowRequests")
+      .withIndex("by_status_endDate", (q) =>
+        q.eq("status", "approved").lt("endDate", args.now),
+      )
+      .collect();
+  },
+});
+
+/**
+ * Internal mutation for idempotent reminder acknowledgment.
+ */
+export const acknowledgeReminder = internalMutation({
+  args: {
+    idempotencyKey: v.string(),
+    requestId: v.optional(v.id("borrowRequests")),
+    eventType: v.optional(v.string()),
+    payload: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const existing = await ctx.db
+      .query("automationLog")
+      .withIndex("by_idempotencyKey", (q) =>
+        q.eq("idempotencyKey", args.idempotencyKey),
+      )
+      .first();
+
+    if (existing) {
+      return { deduplicated: true, logId: existing._id };
+    }
+
+    const now = Date.now();
+    const logId = await ctx.db.insert("automationLog", {
+      requestId: args.requestId,
+      idempotencyKey: args.idempotencyKey,
+      eventType: args.eventType ?? "loan.reminder.ack",
+      status: "acknowledged",
+      attempt: 1,
+      payload: args.payload,
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    return { deduplicated: false, logId };
+  },
+});
