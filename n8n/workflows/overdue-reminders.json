@@ -1,0 +1,203 @@
+{
+  "name": "LendLoop - Overdue Reminders",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "daysInterval": 1,
+              "triggerAtHour": 9
+            }
+          ]
+        }
+      },
+      "id": "daily-schedule",
+      "name": "Daily Schedule Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        240,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.CONVEX_SITE_URL + '/api/overdue-loans' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $env.CONVEX_HTTP_API_KEY }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "get-overdue-loans",
+      "name": "GET Overdue Loans",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        480,
+        300
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000
+    },
+    {
+      "parameters": {
+        "jsCode": "const loans = $input.first().json.loans;\nif (!Array.isArray(loans) || loans.length === 0) {\n  return [];\n}\n\nconst today = new Date().toISOString().slice(0, 10);\nreturn loans.map((loan) => ({\n  json: {\n    requestId: loan._id || loan.requestId,\n    toolId: loan.toolId,\n    endDate: loan.endDate,\n    idempotencyKey: `${loan._id || loan.requestId}-${today}`,\n  },\n}));"
+      },
+      "id": "extract-loans",
+      "name": "Extract Overdue Loans",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "batchSize": 1,
+        "options": {}
+      },
+      "id": "split-in-batches",
+      "name": "Split In Batches",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        960,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const item = $input.first().json;\nconsole.log(JSON.stringify({\n  level: 'info',\n  source: 'lendloop-overdue-reminders',\n  eventType: 'loan.overdue_reminder',\n  requestId: item.requestId,\n  toolId: item.toolId,\n  endDate: item.endDate,\n  idempotencyKey: item.idempotencyKey,\n}));\nreturn [{ json: item }];"
+      },
+      "id": "log-reminder",
+      "name": "Send & Log Reminder",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1200,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.CONVEX_SITE_URL + '/api/loans/reminder-ack' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $env.CONVEX_HTTP_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ idempotencyKey: $json.idempotencyKey, requestId: $json.requestId, eventType: 'loan.overdue_reminder' }) }}",
+        "options": {}
+      },
+      "id": "post-reminder-ack",
+      "name": "POST Reminder Ack",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1440,
+        300
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000
+    }
+  ],
+  "connections": {
+    "Daily Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "GET Overdue Loans",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "GET Overdue Loans": {
+      "main": [
+        [
+          {
+            "node": "Extract Overdue Loans",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Overdue Loans": {
+      "main": [
+        [
+          {
+            "node": "Split In Batches",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split In Batches": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Send & Log Reminder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send & Log Reminder": {
+      "main": [
+        [
+          {
+            "node": "POST Reminder Ack",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "POST Reminder Ack": {
+      "main": [
+        [
+          {
+            "node": "Split In Batches",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": [
+    {
+      "name": "lendloop"
+    }
+  ],
+  "pinData": {},
+  "meta": {}
+}

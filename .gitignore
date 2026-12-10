@@ -42,3 +42,7 @@ next-env.d.ts
 
 # Local implementation plan
 implementation_plan.md
+
+# Graphify
+graphify-out/
+graphify-output/
